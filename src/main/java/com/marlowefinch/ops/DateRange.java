@@ -6,18 +6,20 @@ import java.time.LocalDate;
 /**
  * A closed date range for the query endpoints.
  *
- * Both bounds default to "the last 30 days ending today". There is deliberately no
- * validation here: a malformed date throws from {@link LocalDate#parse} and surfaces as
- * a 500, and {@code from} after {@code to} simply matches nothing. See TODO-232.
+ * {@link #resolve} is the validating factory used for request parameters: a missing or
+ * blank bound defaults to "the last 30 days ending today"; a present bound must be an
+ * ISO date (YYYY-MM-DD); {@code from} must be on or before {@code to}; and the range
+ * may span at most 366 days. Violations throw {@link InvalidQueryParametersException}
+ * (a 400 via {@link ApiExceptionHandler}); see {@link QueryParameters} and TODO-232.
+ *
+ * The canonical constructor itself does not validate, so code that already holds
+ * {@link LocalDate}s (for example repository tests) can build any range.
  */
 public record DateRange(LocalDate from, LocalDate to) {
 
     public static final int DEFAULT_DAYS = 30;
 
     public static DateRange resolve(String from, String to, Clock clock) {
-        LocalDate today = LocalDate.now(clock);
-        LocalDate end = to == null || to.isBlank() ? today : LocalDate.parse(to);
-        LocalDate start = from == null || from.isBlank() ? today.minusDays(DEFAULT_DAYS) : LocalDate.parse(from);
-        return new DateRange(start, end);
+        return QueryParameters.dateRange(from, to, clock);
     }
 }
