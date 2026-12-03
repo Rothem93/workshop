@@ -10,8 +10,6 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 public class DeliveryController {
 
-    static final int DEFAULT_LIMIT = 20;
-
     private final DashboardRepository repository;
     private final Clock clock;
 
@@ -29,7 +27,8 @@ public class DeliveryController {
     @GetMapping("/api/deliveries/late")
     public List<LateDelivery> late(@RequestParam(required = false) String from,
                                    @RequestParam(required = false) String to,
-                                   @RequestParam(required = false, defaultValue = "" + DEFAULT_LIMIT) int limit) {
-        return repository.lateDeliveries(DateRange.resolve(from, to, clock), limit);
+                                   @RequestParam(required = false) String limit) {
+        QueryParameters.RangeAndLimit query = QueryParameters.dateRangeAndLimit(from, to, limit, clock);
+        return repository.lateDeliveries(query.range(), query.limit());
     }
 }
