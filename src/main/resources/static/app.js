@@ -102,9 +102,139 @@
     return Math.round((parseIso(iso) - parseIso(today)) / 86400000);
   }
 
+  // ---------- Theme (TODO-231) ----------
+  //
+  // The theme is the data-theme attribute on <html>; every colour lives in style.css as
+  // a CSS variable. Default: the OS preference until the user picks one, then the choice
+  // stored in localStorage.
+
+  var THEME_STORAGE_KEY = 'ops-dashboard-theme';
+  var THEMES = ['light', 'dark'];
+  var DARK_QUERY = '(prefers-color-scheme: dark)';
+  /** Button content, keyed by the theme a click switches to. */
+  var THEME_LABELS = {
+    light: { icon: '☀', text: 'Light theme' },
+    dark: { icon: '☾', text: 'Dark theme' }
+  };
+
+  function isTheme(value) {
+    return THEMES.indexOf(value) !== -1;
+  }
+
+  /** A valid stored choice wins; otherwise follow the OS preference. */
+  function resolveTheme(stored, prefersDark) {
+    if (isTheme(stored)) {
+      return stored;
+    }
+    return prefersDark ? 'dark' : 'light';
+  }
+
+  function nextTheme(theme) {
+    return theme === 'dark' ? 'light' : 'dark';
+  }
+
+  /** localStorage, or null where the browser blocks it. */
+  function themeStorage(view) {
+    try {
+      return (view && view.localStorage) || null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function readStoredTheme(storage) {
+    try {
+      var value = storage ? storage.getItem(THEME_STORAGE_KEY) : null;
+      return isTheme(value) ? value : null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function saveTheme(storage, theme) {
+    try {
+      if (storage) {
+        storage.setItem(THEME_STORAGE_KEY, theme);
+      }
+    } catch (e) {
+      // Storage blocked or full: the theme still applies for this page.
+    }
+  }
+
+  function darkQuery(view) {
+    return view && typeof view.matchMedia === 'function' ? view.matchMedia(DARK_QUERY) : null;
+  }
+
+  /** The theme to use right now for this document. */
+  function currentTheme(document) {
+    var view = document.defaultView;
+    var media = darkQuery(view);
+    return resolveTheme(readStoredTheme(themeStorage(view)), Boolean(media && media.matches));
+  }
+
+  function applyTheme(document, theme) {
+    document.documentElement.setAttribute('data-theme', theme);
+  }
+
+  /** Applies the theme, wires the toggle button and follows OS changes until the user chooses. */
+  function initTheme(document) {
+    var view = document.defaultView;
+    var storage = themeStorage(view);
+    var media = darkQuery(view);
+    var button = document.getElementById('theme-toggle');
+    var theme = currentTheme(document);
+
+    function renderButton() {
+      if (!button) {
+        return;
+      }
+      var label = THEME_LABELS[nextTheme(theme)];
+      button.querySelector('.theme-toggle-icon').textContent = label.icon;
+      button.querySelector('.theme-toggle-text').textContent = label.text;
+      button.setAttribute('title', label.text);
+    }
+
+    function set(newTheme) {
+      theme = newTheme;
+      applyTheme(document, theme);
+      renderButton();
+    }
+
+    function toggle() {
+      var newTheme = nextTheme(theme);
+      saveTheme(storage, newTheme);
+      set(newTheme);
+    }
+
+    if (button) {
+      button.addEventListener('click', toggle);
+    }
+
+    if (media) {
+      var onOsChange = function (event) {
+        if (readStoredTheme(storage) === null) {
+          set(event.matches ? 'dark' : 'light');
+        }
+      };
+      if (typeof media.addEventListener === 'function') {
+        media.addEventListener('change', onOsChange);
+      } else if (typeof media.addListener === 'function') {
+        media.addListener(onOsChange);
+      }
+    }
+
+    set(theme);
+
+    return {
+      get: function () { return theme; },
+      toggle: toggle
+    };
+  }
+
   // ---------- App ----------
 
   function initApp(document, fetchImpl) {
+    var theme = initTheme(document);
     var api = createApi(fetchImpl);
 
     var els = {
@@ -359,7 +489,8 @@
       state: state,
       load: load,
       selectPreset: selectPreset,
-      api: api
+      api: api,
+      theme: theme
     };
   }
 
@@ -372,12 +503,19 @@
     formatMoney: formatMoney,
     barWidths: barWidths,
     applyPreset: applyPreset,
-    daysUntil: daysUntil
+    daysUntil: daysUntil,
+    THEME_STORAGE_KEY: THEME_STORAGE_KEY,
+    resolveTheme: resolveTheme,
+    nextTheme: nextTheme,
+    initTheme: initTheme
   };
 
   if (typeof module !== 'undefined') {
     module.exports = exported;
   } else if (root.document) {
+    // Apply the theme as soon as the script runs, before the API answers, to keep the
+    // flash of the wrong theme short. initApp wires the button on DOMContentLoaded.
+    applyTheme(root.document, currentTheme(root.document));
     root.OpsDashboard = exported;
     root.document.addEventListener('DOMContentLoaded', function () {
       root.OpsDashboard.app = initApp(root.document, root.fetch.bind(root));
